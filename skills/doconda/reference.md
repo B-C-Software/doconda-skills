@@ -19,7 +19,7 @@
 | GET / DELETE | `/files/{id}` | `files.get` / `files.delete` |
 | POST / GET | `/webhook-endpoints` | `webhooks.create` (the `secret` comes once) / `webhooks.list` |
 | DELETE | `/webhook-endpoints/{id}` | `webhooks.delete` |
-| POST | `/editor/collab/token` (`{ room }`) | `editor.collabToken` / `editor.collab_token` — `{ token, expires_at }` for the editor plugin's real-time co-editing on Doconda's server (`collab={{ token }}`); one room, the licence's domains, 10 minutes; needs an active editor licence |
+| POST | `/editor/collab/token` (`{ room }`) | `editor.collabToken` / `editor.collab_token` — `{ token, expires_at }` for the editor plugin's real-time co-editing on Doconda's server (`collab={{ token }}`); one room, the licence's domains, 10 minutes; needs an active editor licence. `{ room, audience: "server" }` (`collabToken(room, { audience: "server" })` / `collab_token(room, audience="server")`) is for a program with no `Origin`, such as `exportRoom` in `@doconda/editor/server` |
 
 MCP: `https://api.eu.doconda.com/mcp` (Streamable HTTP; OAuth sign-in or `Authorization: Bearer ak_…`) or
 `npx -y @doconda/mcp` (stdio, `DOCONDA_API_KEY`).
@@ -88,7 +88,7 @@ for a created document).
 
 ## Failed document (`status: "failed"`, `error.code`, never charged)
 
-`content_empty`, `file_rejected` (macros, abnormal structure, a password-protected PDF, a PDF over 50 pages to edit), `docx_invalid`, `file_not_found`, `format_unclear` (set `format`), `design_needs_quality` (copying a file's
+`content_empty`, `file_rejected` (macros, abnormal structure, a password-protected PDF, a PDF over 50 pages to edit, a PDF with more than 1,000 annotations on a page or pages full of them), `docx_invalid`, `file_not_found`, `format_unclear` (set `format`), `design_needs_quality` (copying a file's
 design at `fast`: use `standard` or `best`), `agent_failed` / `agent_not_delivered` (the agent couldn't finish; retry or
 rephrase), `agent_unavailable` (retry in a few minutes), `source_unreadable`,
 `generation_blocked` / `request_refused` (rephrase; harmful requests refused), `page_too_large`, `page_too_long`, `processing_failed`
