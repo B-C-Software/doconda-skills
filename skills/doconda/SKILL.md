@@ -1,6 +1,6 @@
 ---
 name: doconda
-description: Integrate Doconda, the API that creates, edits and converts Word, PowerPoint, Excel and PDF documents (and "artifacts", web pages with their own data) for apps and AI agents. Use when writing code that calls the Doconda API, the @doconda/sdk TypeScript SDK, @doconda/ai-sdk or the @doconda/mcp server; when generating .docx/.pptx/.xlsx/.pdf files from an app or agent, or filling in Word or Excel forms; when the code imports @doconda/sdk, uses DOCONDA_API_KEY, an `ak_eu_` key or api.eu.doconda.com, or imports the doconda Python package.
+description: Integrate Doconda, the API that lets any model read any file (Office, PDF, scans, photos, audio, video) and that creates, edits and converts Word, PowerPoint, Excel and PDF documents (and "artifacts", web pages with their own data) for apps and AI agents. Use when writing code that calls the Doconda API, the @doconda/sdk TypeScript SDK, @doconda/ai-sdk or the @doconda/mcp server; when generating .docx/.pptx/.xlsx/.pdf files from an app or agent, or giving a model the files users upload, or converting or transcribing them; when the code imports @doconda/sdk, uses DOCONDA_API_KEY, an `ak_eu_` key or api.eu.doconda.com, or imports the doconda Python package.
 ---
 
 # Doconda
@@ -50,7 +50,8 @@ Path("note.docx").write_bytes(doconda.documents.download(doc["id"], "docx"))
 | New document from your text, with a `style` in words or pictures (AI lays it out, text kept as is) | `{ format, content: { markdown }, style }` |
 | Write from the user's files | `{ format, prompt, sources: [...] }` |
 | Change an existing file as asked, rest untouched | `{ operation: "edit", file, prompt }` |
-| Turn a file into another format, no AI: any file → Markdown for an LLM, Markdown → Word, PDF → Word, anything → PDF (free up to 1,000 a month, then €0.01 each) | `doconda.convert(file, to)` (`POST /v1/convert`) |
+| Give a model the files users upload, whatever they are | the [file adapter](#read-any-file) |
+| Turn a file into another format: a document, picture, audio or video → text, Word, PDF, pictures… (€0.01 per format for every 25 pages or 5 minutes) | `doconda.convert(file, to)` (`POST /v1/convert`) |
 | A web page that stores data (poll, list, calculator) | `{ format: "artifact", prompt }` |
 
 `format`: `docx` (Word + PDF), `pdf`, `pptx` (+ PDF), `xlsx` (+ PDF), `artifact`. Set it explicitly: if omitted it is
@@ -96,7 +97,7 @@ curl https://api.eu.doconda.com/v1/documents \
   `standard` (1 to 3 minutes), `best` (3 to 5 minutes) or `auto` (default), which never picks `instant`: a `prompt` gets
   the level it needs (the cheapest when in doubt), your Markdown gets `standard`, and copying a file's design gets at
   least `standard` (`best` unless it's a PowerPoint template for a deck). `max_quality` caps `auto`. Prices per document
-  (+ VAT): `instant` €0.05; create or edit with AI €0.10 / €0.20 / €1.00 (`fast` / `standard` / `best`). Failed and canceled documents are free.
+  (+ VAT): `instant` €0.05; create or edit with AI €0.10 / €0.20 / €1.00 (`fast` / `standard` / `best`). Failed documents are free; canceling is free until the document's text starts to arrive (`content.*` events), then it costs its price.
 - `sources`: up to 5 documents (material to write from) + 10 images (placed in the document). To copy a template's
   look, put it in `sources` and say so in the prompt ("with the design of our template"): copying works at `standard` and
   `best`; with `quality: "fast"` the document fails with `design_needs_quality` (not charged).
@@ -108,14 +109,56 @@ curl https://api.eu.doconda.com/v1/documents \
 
 Anywhere a file goes (`file`, `sources[]`) you can pass:
 `"file_…"` (uploaded with `POST /v1/files`), `"doc_…"` (a document Doconda made), `{ "url": "https://…" }` (public) or
-`{ "data": "<base64>", "filename": "x.docx" }`. Max 20 MB. Files with macros are rejected.
+`{ "data": "<base64>", "filename": "x.docx" }`. Max 20 MB to create or edit. Files with macros are rejected.
 
 ```ts
 const file = await doconda.files.upload(await readFile("contract.docx"), "contract.docx")
-const markdown = (await doconda.convert(file.id, "md")).text // md/txt/html/csv come back as text; docx/pdf/… as output.url (15 min)
+const markdown = (await doconda.convert(file.id, "md")).text // md/txt/html/csv come back as text; docx/pdf/… as output.url
 const edited = await doconda.documents.create({ operation: "edit", file: file.id, prompt: "Add a confidentiality clause" })
 const saved = await doconda.documents.updateFile(doc.id, editedBytes, { filename: "report.docx", revision: doc.revision }) // a file edited by hand, saved over the same document
 ```
+
+## Read any file
+
+When the app passes user files to a model, don't branch on type or size: put the adapter in front. It knows what each model
+takes and gives it the original, the text with pictures of the pages that need them, or only text. Audio arrives as a
+transcript with times and speakers, video as a transcript with its key frames. The same file is converted once.
+
+```ts
+// Vercel AI SDK. Mastra: inputProcessors: [docondaFiles().processor]
+import { docondaFiles } from "@doconda/ai-sdk"
+const model = wrapLanguageModel({ model: yourModel, middleware: docondaFiles().middleware })
+
+// Others: @doconda/sdk/{openai,anthropic,google,bedrock,langchain}
+import { docondaFiles } from "@doconda/sdk/openai"
+const files = docondaFiles() // docondaFiles({ provider: "groq" }) for another provider with OpenAI's API
+await openai.responses.create(await files.responses({ model, input })) // or files.chat(…)
+```
+
+```python
+from doconda.anthropic import DocondaFiles  # or .openai, .google, .bedrock, .langchain, .pydantic_ai
+files = DocondaFiles()
+client.messages.create(max_tokens=1000, **files.messages(model=model, messages=messages))
+```
+
+- OpenAI Agents: `callModelInputFilter` / `call_model_input_filter`. LangChain: `middleware: [docondaFiles().middleware]` /
+  `middleware=[DocondaFiles()]`. Google ADK: `before_model_callback=DocondaFiles().before_model_callback`. Pydantic AI:
+  `capabilities=[DocondaFiles()]`.
+- A file that doesn't fit arrives as its outline and beginning: also give the model the `read_file` tool, and it reads
+  the rest by pages or searching.
+- Create it once, outside the request handler: it remembers what it has read.
+
+## Convert
+
+```ts
+const { text } = await doconda.convert("scan.pdf", "md") // a path, URL, bytes + filename, file_… or doc_…
+const { results } = await doconda.convert("meeting.mp4", ["md", "images"], { time: "10:00-20:00" }) // up to 3 formats
+const { output } = await doconda.convert(file.id, "docx", { pages: "3-8", retention: "7d" })
+```
+
+Text comes back in `text`, page pictures and video frames in `images`, files in `output.url`. Files over 20 MB, up to
+5 GB, go up in parts on their own. `describe: true` puts into words what can only be seen. All pairs and options:
+[reference.md](reference.md).
 
 ## Check the result — always
 
@@ -125,7 +168,7 @@ const { changes } = await doconda.documents.report(edited.id) // what an edit ch
 ```
 
 `create` and `wait` return a final `status`: `ready` · `failed` (`error` says why) · `canceled` (`documents.cancel`).
-Failed and canceled are not charged. `queued` and `running` only show up from `createInBackground`, `get` or `list`.
+Failed is not charged; canceled is charged only if its text had started to arrive. `queued` and `running` only show up from `createInBackground`, `get` or `list`.
 
 ## Links
 
@@ -158,10 +201,11 @@ always send `Idempotency-Key` on `POST /documents`.
 
 ## Retention
 
-Every document (artifacts too) is kept for its `retention` once it finishes: `none` (15 minutes), `1d`, `7d`, `30d`
+Every document (artifacts and conversions too) is kept for its `retention` once it finishes: `none` (15 minutes), `1d`, `7d`, `30d`
 (default) or `90d`; the project sets the default, a request can ask for another. Then its content is deleted
 (`expires_at` says when; `/report` and `/events` return `410 content_deleted`). Download the files before, or have a
-webhook take them as soon as a document finishes. `documents.delete(id)` deletes it sooner.
+webhook take them as soon as a document finishes. `documents.delete(id)` deletes it sooner. The file **you send** isn't
+kept: it goes 15 minutes after its last use. To use one again later, upload it with `files.upload`.
 
 ## Artifacts
 
@@ -183,8 +227,9 @@ for artifacts too: the page is built from the documents' data and the pictures g
 - Vercel AI SDK (6 and 7): `npm install @doconda/ai-sdk`, then `tools: docondaTools()`; `docondaTools({ only: ["create_document",
   "edit_document"] })` keeps the tools you name.
 - n8n: the community node `n8n-nodes-doconda`.
-- Function calling: `doconda.tools()` returns tools (`create_document`, `upload_file`, `convert_file`, `edit_document`,
-  `view_pages`, `list_documents`, `get_document`, `get_report`, `read_artifact_data`) with `name`, `description`,
+- Function calling: `doconda.tools()` returns tools (`create_document`, `upload_file`, `read_file`, `convert_file`, `edit_document`,
+  `view_pages`, `get_document`, `get_report`, `read_artifact_data`; `list_documents` only with `listDocuments: true`, because it
+  shows the whole project: never in an app with many users) with `name`, `description`,
   `inputSchema` (JSON Schema) and `run(args)`. Map them to your provider's tool format; return
   `JSON.stringify(await tool.run(input))` as the tool result. If the API answers with an error, `run` doesn't throw: it
   returns `{ error: "<code>", message, fields? }` (`fields` on validation errors) for the model to act on (TypeScript SDK 0.4.0+, Python 0.2.0+).

@@ -14,8 +14,11 @@
 | GET | `/documents/{id}/outputs` | `documents.outputs` / `download` |
 | GET | `/documents/{id}/report` | `documents.report` |
 | GET | `/documents/{id}/data[/{collection}]` | `documents.data` — collections, or a collection's 1,000 most recently updated records |
-| POST | `/convert` (`{ file, to }`) | `convert` — Word/odt/md/txt/html → docx pdf md txt html odt rtf; Excel/CSV → xlsx csv pdf md txt; PowerPoint → pptx pdf md txt; PDF → docx md txt; PNG/JPEG → pdf md (OCR for scans) → `{ id, from, to, text, output, pages, expires_at }`: `text` for md/txt/html/csv (then deleted), `output` (a link that works for 15 min) for the rest; other pairs `400 conversion_not_supported`; past 120 s `202` → `GET /convert/{id}` (the SDKs wait); 1,000 free a month, then €0.01 |
-| POST | `/files` (multipart `file`, or JSON `url`/`data`) | `files.upload` |
+| POST | `/convert` (`{ file, to, …options }`) | `convert` — see [Convert](#post-convert) |
+| GET | `/convert/{id}` | a conversion, still running or finished, for as long as its `retention`; conversions are also in `/documents`, with `operation: "convert"` |
+| POST | `/files` (multipart `file`, or JSON `url`/`data`), up to 20 MB | `files.upload` |
+| POST | `/files/uploads` (`{ filename, bytes, sha256? }`), then `PUT` each part, then `/files/uploads/{id}/complete` | `files.upload` and `files.keep` do it for you over 20 MB |
+| GET | `/models?id=…&provider=…` | what an AI model takes: `{ inputs, context }` |
 | GET / DELETE | `/files/{id}` | `files.get` / `files.delete` |
 | POST / GET | `/webhook-endpoints` | `webhooks.create` (the `secret` comes once) / `webhooks.list` |
 | DELETE | `/webhook-endpoints/{id}` | `webhooks.delete` |
@@ -23,6 +26,29 @@
 
 MCP: `https://api.eu.doconda.com/mcp` (Streamable HTTP; OAuth sign-in or `Authorization: Bearer ak_…`) or
 `npx -y @doconda/mcp` (stdio, `DOCONDA_API_KEY`).
+
+## `POST /convert`
+
+| From | `to` |
+|---|---|
+| Word, `.odt`, `.rtf` | docx pdf md txt html odt rtf images |
+| Markdown, TXT, HTML | docx pdf md txt html odt rtf |
+| Excel, `.ods`, CSV | xlsx csv pdf md txt |
+| PowerPoint, `.odp` | pptx pdf md txt images |
+| PDF | docx md txt images |
+| `.epub` | pdf docx md txt images |
+| PNG JPEG WebP GIF HEIC AVIF TIFF BMP | pdf md txt png jpg |
+| MP3 WAV M4A OGG FLAC AAC | md txt mp3 |
+| MP4 MOV WebM MKV AVI | md txt images mp3 |
+| Emails (`.eml`, `.msg`): the message and its attachments | md txt pdf |
+| `.zip`: every file inside | md txt |
+
+`to` is one format or a list of up to 3 (then the answer has `results`, one per format, each with its own `error`).
+Options: `pages` (`3-8`, `1,4,10-`), `time` (`12:00-15:00`), `page_marks`, `describe`, `max_side`, `language`,
+`retention` (default: the project's, 30 days unless changed) and `background` (`202`, then webhooks). Answer:
+`{ id, from, to, text, output, images, pages, visual_pages, duration, expires_at }`. Past 120 s, `202` → `GET
+/convert/{id}`; the SDKs wait. One conversion: 5,000 pages (1,000 scanned) or 5 h. Files: PDF 1 GB, Office 300 MB, pictures
+100 MB, audio and video 5 GB, text 50 MB; from a URL, 500 MB. €0.01 per format for every 25 pages or 5 minutes.
 
 ## `POST /documents` body
 
@@ -43,7 +69,7 @@ MCP: `https://api.eu.doconda.com/mcp` (Streamable HTTP; OAuth sign-in or `Author
 | `artifact.storage` | `shared` · `local` | artifacts only |
 | `retention` | `none` · `1d` · `7d` · `30d` · `90d` | how long its content is kept once finished (`none` = 15 min); default: the project's (`30d` unless changed) |
 
-File ref: `"file_…"`, `"doc_…"`, `{ url, filename? }`, `{ data (base64), filename }`. 20 MB max. Accepted: Word,
+File ref: `"file_…"`, `"doc_…"`, `{ url, filename? }`, `{ data (base64), filename }`. 20 MB max to create or edit. Accepted: Word,
 PowerPoint, Excel (also `.doc/.ppt/.xls`, returned as modern formats), PDF, TXT, Markdown, HTML (as a source only), PNG/JPEG/GIF/WebP.
 
 ## Document (response)
@@ -72,7 +98,11 @@ for a created document).
 | `not_an_artifact` / `artifact_is_local` / `too_many_records` | 409 | artifact data |
 | `content_deleted` / `events_expired` | 410 | retention ended / events > 7 days |
 | `file_rejected` | 422 | unsupported file type (a file with macros uploads, then its document fails with `file_rejected`) |
-| `file_too_large` / `record_too_large` | 413 | 20 MB / 16 KB |
+| `file_too_large` / `record_too_large` | 413 | the limit of its kind / 16 KB |
+| `conversion_not_supported` | 400 | the message lists what that file can become |
+| `pages_out_of_range` / `time_out_of_range` | 422 | the message says how much the file has |
+| `too_many_pages` / `too_many_scanned_pages` / `too_long` | 422 | convert it in parts with `pages` or `time` |
+| `file_too_complex` / `no_audio` / `no_video` / `not_media` | 422 | another format; the file has no sound or no picture; can't be read |
 | `file_unreachable` | 422 | the `url` must be public and answer with the file |
 | `fst_…` | 400 / 413 / 415 | unreadable request: invalid JSON, wrong `Content-Type` or body too large (upload big files with `POST /files` first) |
 | `document_has_no_file` | 409 | the `doc_…` used as a file has no Word/PowerPoint/Excel/PDF (or isn't finished) |
