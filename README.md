@@ -3,18 +3,18 @@
 [![Validate](https://github.com/B-C-Software/doconda-skills/actions/workflows/validate.yml/badge.svg)](https://github.com/B-C-Software/doconda-skills/actions/workflows/validate.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The [Agent Skill](https://docs.doconda.com/skill) for [Doconda](https://doconda.com), the API that converts, creates
-and edits Word, PowerPoint, Excel and PDF documents for apps and AI agents. With it installed, your coding agent
+The [Agent Skill](https://docs.doconda.com/skill) for [Doconda](https://doconda.com), the API that creates,
+edits and converts Word, PowerPoint, Excel and PDF documents for apps and AI agents. With it installed, your coding agent
 (Claude Code, Cursor, Codex…) writes Doconda integrations correctly: which request to send, how to check the result,
 what each error means and what not to do.
 
 ## What your agent learns
 
-- Three operations: convert (`POST /v1/convert`), create and edit (`POST /v1/documents`), from a sentence or from your
-  Markdown, to `docx`, `pdf`, `pptx`, `xlsx` or an `artifact` (a web page with its own data).
+- Three operations: create and edit (`POST /v1/documents`), and convert (`POST /v1/convert`), from your
+  Markdown in seconds or from a sentence, to `docx`, `pdf`, `pptx`, `xlsx` or an `artifact` (a web page with its own data).
 - How to check every result: `status` and the report, instead of assuming it worked.
-- Quality levels and their time and price, copying a template's design, files and sources, retention, links that
-  expire, idempotency, events, webhooks and errors (`DocondaError` codes).
+- Quality levels and their time and price, copying a template's design, files and sources, retention, links,
+  idempotency, events, webhooks and errors (`DocondaError` codes).
 - How to give Doconda to an AI agent: MCP, or `doconda.tools()` for function calling.
 
 The full reference (endpoints, request fields, error, report and event codes) is in

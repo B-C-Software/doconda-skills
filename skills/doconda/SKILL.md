@@ -1,6 +1,6 @@
 ---
 name: doconda
-description: Integrate Doconda, the API that converts, creates and edits Word, PowerPoint, Excel and PDF documents (and "artifacts", web pages with their own data) for apps and AI agents. Use when writing code that calls the Doconda API, the @doconda/sdk TypeScript SDK or the @doconda/mcp server; when generating .docx/.pptx/.xlsx/.pdf files from an app or agent; when the code imports @doconda/sdk, uses DOCONDA_API_KEY, an `ak_eu_` key or api.eu.doconda.com, or imports the doconda Python package.
+description: Integrate Doconda, the API that creates, edits and converts Word, PowerPoint, Excel and PDF documents (and "artifacts", web pages with their own data) for apps and AI agents. Use when writing code that calls the Doconda API, the @doconda/sdk TypeScript SDK, @doconda/ai-sdk or the @doconda/mcp server; when generating .docx/.pptx/.xlsx/.pdf files from an app or agent, or filling in Word or Excel forms; when the code imports @doconda/sdk, uses DOCONDA_API_KEY, an `ak_eu_` key or api.eu.doconda.com, or imports the doconda Python package.
 ---
 
 # Doconda
@@ -14,7 +14,7 @@ Full field tables and error codes: [reference.md](reference.md). Docs: <https://
 
 ## Setup
 
-- API key per project, from the dashboard (**API keys**), `ak_eu_…`. Every key uses the same API:
+- API key per project, from the dashboard (**API**), `ak_eu_…`. Every key uses the same API:
   `https://api.eu.doconda.com/v1`; documents and files are stored in the EU.
 - Keep it in `DOCONDA_API_KEY`. **Server side only**: the key gives access to every document in the project.
 - TypeScript: `npm install @doconda/sdk` (Node ≥ 20; its only runtime dependency is `zod`). Python: `pip install doconda`.
@@ -37,7 +37,7 @@ from pathlib import Path
 from doconda import Doconda
 
 doconda = Doconda()
-doc = doconda.documents.create(format="docx", content={"markdown": "# Note\n\nHello"}, quality="fast")
+doc = doconda.documents.create(format="docx", content={"markdown": "# Note\n\nHello"}, quality="instant")
 Path("note.docx").write_bytes(doconda.documents.download(doc["id"], "docx"))
 ```
 
@@ -46,7 +46,8 @@ Path("note.docx").write_bytes(doconda.documents.download(doc["id"], "docx"))
 | Goal | Request |
 |---|---|
 | New document from a sentence (AI writes it) | `{ format, prompt }` |
-| New document from your text (AI only lays it out: cheaper, faster, text kept as is) | `{ format, content: { markdown } }` |
+| New document from your text, in seconds and without AI (text kept as is) | `{ format, content: { markdown }, quality: "instant" }` |
+| New document from your text, with a `style` in words or pictures (AI lays it out, text kept as is) | `{ format, content: { markdown }, style }` |
 | Write from the user's files | `{ format, prompt, sources: [...] }` |
 | Change an existing file as asked, rest untouched | `{ operation: "edit", file, prompt }` |
 | Turn a file into another format, no AI: any file → Markdown for an LLM, Markdown → Word, PDF → Word, anything → PDF (free up to 1,000 a month, then €0.01 each) | `doconda.convert(file, to)` (`POST /v1/convert`) |
@@ -67,7 +68,8 @@ document, 50 MB and 2 minutes of downloads in total; past that they stay as plai
 const doc = await doconda.documents.create({
   format: "docx",
   content: { markdown: "# Internal note\n\nMonday's meeting moves to 10:00." },
-  style: "Lora font, dark blue headings, page numbers",
+  quality: "instant",
+  style: { font: "Lora", colors: { headings: "#1F3864" }, page_numbers: true },
   name: "Meeting note",
 })
 await writeFile("note.docx", await doconda.documents.download(doc.id, "docx"))
@@ -86,19 +88,21 @@ curl https://api.eu.doconda.com/v1/documents \
 - `style` is free text ("Lora 11, centred title, justified, cover page, table of contents, 2 cm margins, landscape,
   footer: Confidential"). Any Google Fonts family works; a font that isn't available is replaced by the
   closest one.
-- `quality`: every level is made by an AI agent in a sandbox, with any style, templates and charts; levels differ in
-  steps and how often it looks at the rendered pages. `fast` (about a minute; can't copy a file's design), `standard`
-  (a few minutes), `best` (most care, longer than `standard`) or `auto` (default). With `auto`, a `prompt` gets the level
-  it needs (the cheapest when in doubt), your Markdown (`content`) always gets `standard`, and copying a file's design
-  gets at least `standard` (`best` unless it's a PowerPoint template for a deck). For a quicker Markdown document, pass
-  `quality: "fast"`. `max_quality` caps
-  `auto`. Prices per document (fast / standard / best, + VAT): create from a prompt €0.15 / €0.50 / €1.50, from your
-  own Markdown (`content`) €0.05 / €0.20 / €0.60; edit €0.10 / €0.30 / €1.00. Failed and canceled documents are free.
+- `quality`: `instant` lays out `content.markdown` in seconds, with no AI: clean headings, lists and tables. It takes
+  `style` only as an object (`font`, `font_size`, `line_spacing`, `colors`, `align`, `margins_cm`, `orientation`,
+  `cover_page`, `table_of_contents`, `page_numbers`, `header`, `footer`) and no `sources` or pictures; for `xlsx` the sheets are the
+  Markdown's tables. The other levels are made by an AI agent in a sandbox, with any style, templates and charts, and
+  differ in steps and in how often it looks at the rendered pages: `fast` (15 to 45 s; can't copy a file's design),
+  `standard` (1 to 3 minutes), `best` (3 to 5 minutes) or `auto` (default), which never picks `instant`: a `prompt` gets
+  the level it needs (the cheapest when in doubt), your Markdown gets `standard`, and copying a file's design gets at
+  least `standard` (`best` unless it's a PowerPoint template for a deck). `max_quality` caps `auto`. Prices per document
+  (+ VAT): `instant` €0.05; create or edit with AI €0.10 / €0.20 / €1.00 (`fast` / `standard` / `best`). Failed and canceled documents are free.
 - `sources`: up to 5 documents (material to write from) + 10 images (placed in the document). To copy a template's
   look, put it in `sources` and say so in the prompt ("with the design of our template"): copying works at `standard` and
   `best`; with `quality: "fast"` the document fails with `design_needs_quality` (not charged).
 - `?dry_run=true` checks the request (fields, operation, files) without generating or charging. It doesn't try the
   `style`.
+
 
 ## Files
 
@@ -108,7 +112,7 @@ Anywhere a file goes (`file`, `sources[]`) you can pass:
 
 ```ts
 const file = await doconda.files.upload(await readFile("contract.docx"), "contract.docx")
-const markdown = (await doconda.convert(file.id, "md")).text // md/txt/html/csv come back as text; docx/pdf/… as output.url (5 min)
+const markdown = (await doconda.convert(file.id, "md")).text // md/txt/html/csv come back as text; docx/pdf/… as output.url (15 min)
 const edited = await doconda.documents.create({ operation: "edit", file: file.id, prompt: "Add a confidentiality clause" })
 const saved = await doconda.documents.updateFile(doc.id, editedBytes, { filename: "report.docx", revision: doc.revision }) // a file edited by hand, saved over the same document
 ```
@@ -123,10 +127,11 @@ const { changes } = await doconda.documents.report(edited.id) // what an edit ch
 `create` and `wait` return a final `status`: `ready` · `failed` (`error` says why) · `canceled` (`documents.cancel`).
 Failed and canceled are not charged. `queued` and `running` only show up from `createInBackground`, `get` or `list`.
 
-## Links expire
+## Links
 
-`doc.outputs[].url` lasts **5 minutes**. Don't store URLs: store `doc.id` and call `documents.outputs(id)` /
-`documents.download(id, kind)` when needed. An artifact's page link never changes and works until its retention ends (`expires_at`).
+`doc.outputs[].url` works for as long as the document is kept (`doc.expires_at`, 30 days by default): you can store it in
+a conversation or an email. Whoever has it can download the file, and deleting the document stops it. Past `expires_at`
+the file is gone, so keep a copy of what must last. An artifact's page link lasts the same.
 
 ## Long work, live progress
 
@@ -175,8 +180,11 @@ for artifacts too: the page is built from the documents' data and the pictures g
 - MCP (no code): `claude mcp add --transport stdio doconda --env DOCONDA_API_KEY=ak_eu_… -- npx -y @doconda/mcp`, or
   the remote server `https://api.eu.doconda.com/mcp`: clients with MCP authorization sign in with the user's Doconda
   account (OAuth, no key); anything else sends `Authorization: Bearer ak_…`.
-- Function calling: `doconda.tools()` returns tools (`create_document`, `upload_file`, `convert_file`,
-  `edit_document`, `list_documents`, `get_document`, `get_report`, `read_artifact_data`) with `name`, `description`,
+- Vercel AI SDK (6 and 7): `npm install @doconda/ai-sdk`, then `tools: docondaTools()`; `docondaTools({ only: ["create_document",
+  "edit_document"] })` keeps the tools you name.
+- n8n: the community node `n8n-nodes-doconda`.
+- Function calling: `doconda.tools()` returns tools (`create_document`, `upload_file`, `convert_file`, `edit_document`,
+  `view_pages`, `list_documents`, `get_document`, `get_report`, `read_artifact_data`) with `name`, `description`,
   `inputSchema` (JSON Schema) and `run(args)`. Map them to your provider's tool format; return
   `JSON.stringify(await tool.run(input))` as the tool result. If the API answers with an error, `run` doesn't throw: it
   returns `{ error: "<code>", message, fields? }` (`fields` on validation errors) for the model to act on (TypeScript SDK 0.4.0+, Python 0.2.0+).
@@ -192,4 +200,3 @@ for artifacts too: the page is built from the documents' data and the pictures g
 - Don't call the API from the browser or commit the key.
 - Don't set `baseUrl` in production (`DOCONDA_BASE_URL` only for a local stack).
 - Don't treat `status: "failed"` as a thrown error.
-- Don't persist output URLs.

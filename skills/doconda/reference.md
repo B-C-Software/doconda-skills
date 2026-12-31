@@ -14,7 +14,7 @@
 | GET | `/documents/{id}/outputs` | `documents.outputs` / `download` |
 | GET | `/documents/{id}/report` | `documents.report` |
 | GET | `/documents/{id}/data[/{collection}]` | `documents.data` — collections, or a collection's 1,000 most recently updated records |
-| POST | `/convert` (`{ file, to }`) | `convert` — Word/odt/md/txt/html → docx pdf md txt html odt rtf; Excel/CSV → xlsx csv pdf md txt; PowerPoint → pptx pdf md txt; PDF → docx md txt; PNG/JPEG → pdf md (OCR for scans) → `{ id, from, to, text, output, pages, expires_at }`: `text` for md/txt/html/csv (then deleted), `output` (5-min link, file kept 15 min) for the rest; other pairs `400 conversion_not_supported`; past 120 s `202` → `GET /convert/{id}` (the SDKs wait); 1,000 free a month, then €0.01 |
+| POST | `/convert` (`{ file, to }`) | `convert` — Word/odt/md/txt/html → docx pdf md txt html odt rtf; Excel/CSV → xlsx csv pdf md txt; PowerPoint → pptx pdf md txt; PDF → docx md txt; PNG/JPEG → pdf md (OCR for scans) → `{ id, from, to, text, output, pages, expires_at }`: `text` for md/txt/html/csv (then deleted), `output` (a link that works for 15 min) for the rest; other pairs `400 conversion_not_supported`; past 120 s `202` → `GET /convert/{id}` (the SDKs wait); 1,000 free a month, then €0.01 |
 | POST | `/files` (multipart `file`, or JSON `url`/`data`) | `files.upload` |
 | GET / DELETE | `/files/{id}` | `files.get` / `files.delete` |
 | POST / GET | `/webhook-endpoints` | `webhooks.create` (the `secret` comes once) / `webhooks.list` |
@@ -32,10 +32,10 @@ MCP: `https://api.eu.doconda.com/mcp` (Streamable HTTP; OAuth sign-in or `Author
 | `format` | `docx` · `pdf` · `pptx` · `xlsx` · `artifact` | create; inferred from `prompt` if omitted |
 | `prompt` | string 3–8000 | create (AI writes) or edit (what to change) |
 | `content.markdown` | string ≤ 500 000 | create from your text; one of `prompt`/`content` |
-| `style` | string ≤ 1000 | free text; a font that isn't available is replaced by the closest one |
+| `style` | string ≤ 1000, or an object (`font`, `font_size` 8–16, `line_spacing` 1–3, `colors`, `align`, `margins_cm` 1–5, `orientation`, `cover_page`, `table_of_contents`, `page_numbers`, `header`, `footer`) | `instant` takes only the object. Text: a font that isn't available is replaced by the closest one |
 | `sources` | ≤ 15 file refs | ≤ 5 documents + ≤ 10 images |
 | `file` | file ref | edit |
-| `quality` | `auto` · `fast` · `standard` · `best` | create / edit |
+| `quality` | `auto` · `instant` · `fast` · `standard` · `best` | create / edit; `instant` only to create from `content` |
 | `max_quality` | `fast` · `standard` · `best` | cap for `auto` |
 | `background` | bool | `202` at once |
 | `name` | string ≤ 200 | also names downloaded files |
@@ -53,14 +53,14 @@ Key fields: `id`, `status` (`queued` · `running` · `ready` · `failed` · `can
 `error { code, message }` (`null` unless `failed`, or a `ready` document whose last hand-save was rejected: it keeps
 the previous file and `revision`), `retention`, `expires_at`.
 
-Report: `{ document_id, changes[] }`: what an edit or a hand-saved file added, changed or removed, before/after (empty
+Report: `{ document_id, changes[], format_changes[] }`: what an edit or a hand-saved file added, changed or removed, before/after (empty
 for a created document).
 
 ## HTTP errors (`code`)
 
 | code | HTTP | Action |
 |---|---|---|
-| `input_invalid` | 422 | fix `errors[].path` |
+| `input_invalid` | 422 | fix `errors[].path`; also a JSON body with more than 20,000 fields and list items |
 | `unauthorized` | 401 | bad/revoked key |
 | `insufficient_balance` | 402 | top up in the dashboard |
 | `session_required` | 403 | dashboard-only route |
@@ -88,7 +88,7 @@ for a created document).
 
 ## Failed document (`status: "failed"`, `error.code`, never charged)
 
-`content_empty`, `file_rejected` (macros, abnormal structure, a password-protected PDF, a PDF over 50 pages to edit, a PDF with more than 1,000 annotations on a page or pages full of them), `docx_invalid`, `file_not_found`, `format_unclear` (set `format`), `design_needs_quality` (copying a file's
+`content_empty`, `content_needs_table` (`xlsx` at `instant` without a table), `file_rejected` (macros, abnormal structure, a password-protected PDF, a PDF over 50 pages to edit, a PDF with more than 1,000 annotations on a page or pages full of them), `docx_invalid`, `file_not_found`, `format_unclear` (set `format`), `design_needs_quality` (copying a file's
 design at `fast`: use `standard` or `best`), `agent_failed` / `agent_not_delivered` (the agent couldn't finish; retry or
 rephrase), `agent_unavailable` (retry in a few minutes), `source_unreadable`,
 `generation_blocked` / `request_refused` (rephrase; harmful requests refused), `page_too_large`, `page_too_long`, `processing_failed`
